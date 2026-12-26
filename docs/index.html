@@ -84,6 +84,7 @@ async function start(){
     el('notes').href=releases+'/tag/'+encodeURIComponent(r.tag_name);
     el('notes').textContent='查看此版本说明';
     if(r.tag_name==='v0.1.5-rc.2')el('notice').prepend('此体验版尚未通过 Apple 公证。');
+    if(r.tag_name==='v0.1.6-rc.1')el('notice').prepend('此预发布版未经 Apple 公证，Gatekeeper 检查未通过，可能无法打开。直立版未单独完成两小时测试。');
     if(/^sha256:[0-9a-f]{64}$/i.test(a.digest)){
       el('hash').querySelector('code').textContent=a.digest.slice(7);
       el('hash').hidden=false;
