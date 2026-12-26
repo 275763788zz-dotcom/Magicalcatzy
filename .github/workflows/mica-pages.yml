@@ -1,0 +1,72 @@
+name: Publish Mica download
+on:
+  workflow_run:
+    workflows: ["Mica release changed"]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [docs/index.html, .github/workflows/mica-pages.yml]
+permissions: {}
+concurrency:
+  group: mica-download
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Select latest stable release or initial preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []' > releases.json
+          curl -fsS --retry 3 --max-time 20 "https://275763788zz-dotcom.github.io/Magicalcatzy/?previous=$GITHUB_RUN_ID" -o previous.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          data=json.loads(Path('releases.json').read_text())
+          published=[r for r in data if not r['draft'] and r['published_at']]
+          stable=[r for r in published if not r['prerelease']]
+          official=bool(stable) or '<!-- stable-only -->' in Path('previous.html').read_text()
+          selected=sorted(stable if official else published,key=lambda r:(r['published_at'],r['id']),reverse=True)[:1]
+          for r in selected:
+              r['assets']=[{k:a[k] for k in ('name','size','state','browser_download_url','digest') if k in a}
+                           for a in r['assets'] if a['name'].lower().endswith('.dmg')]
+          selected=[{k:r[k] for k in ('id','tag_name','prerelease','draft','published_at','assets')} for r in selected]
+          src=Path('docs/index.html').read_text()
+          start=src.index('    const list=[];')
+          end=src.index('    const {r,a}=latest(list);',start)
+          snapshot=json.dumps(selected,ensure_ascii=True).replace('<',r'\u003c')
+          page=src[:start]+'    const list='+snapshot+';\n'+src[end:]
+          page=page.replace('    location.replace(link.href);', "    window.addEventListener('load',()=>location.replace(link.href),{once:true});")
+          if official:
+              page+='\n<!-- stable-only -->\n'
+          assert 'api.github.com' not in page
+          Path('_site').mkdir(exist_ok=True)
+          Path('_site/index.html').write_text(page)
+          PY
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
