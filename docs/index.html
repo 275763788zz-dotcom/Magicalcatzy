@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mica · Mac 桌面猫咪</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at top,#fff9f4,#f7e9ef);color:#412942;font:16px/1.7 system-ui,sans-serif}
+main{width:min(100%,470px);padding:clamp(22px,6vw,42px);border-radius:32px;background:#fffcfc;box-shadow:0 16px 54px #66233f10}
+header{display:flex;align-items:center;gap:15px}
+h1,p{margin:0}h1{font:600 44px/1.1 Georgia,serif;letter-spacing:-2px}
+small,footer{font-size:13px;color:#74576b}
+#info{margin:26px 0 4px;font-size:18px;font-weight:650}
+#status{font-size:15px;color:#74576b}
+#download{display:block;text-align:center;margin:22px 0 12px;border-radius:16px;padding:14px;background:#663854;color:white;text-decoration:none;font-weight:600}
+#download:hover{background:#502540}
+a{color:#803c61;text-underline-offset:4px}
+footer{margin-top:22px;border-top:1px solid #eddee7;padding-top:15px}
+details{margin-top:12px}summary{cursor:pointer}code{display:block;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+<main>
+<header>
+<svg width="66" height="66" viewBox="0 0 72 72" aria-hidden="true">
+<rect width="72" height="72" rx="22" fill="#f8dde5"/>
+<path d="M12 37 14 14Q15 11 28 23Q36 21 44 23Q57 11 58 14L60 37C66 67 6 67 12 37Z" stroke="#663854" fill="#fff9ed" stroke-width="2.4"/>
+<path d="M21 39q4-6 8 0m14 0q4-6 8 0m-20 5q5 6 10 0" fill="none" stroke="#663854" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M18 44h6m24 0h6" stroke="#f2acbd" stroke-width="4" stroke-linecap="round"/>
+</svg>
+<div><h1>Mica</h1><small>陪你写字、听歌的 Mac 桌面猫咪</small></div>
+</header>
+<div aria-live="polite">
+<p id="info">Mica for macOS</p>
+<p id="status">正在查询最新公开版本…</p>
+</div>
+<a id="download" hidden>下载 Mac 安装包</a>
+<a id="notes" href="https://github.com/275763788zz-dotcom/Magicalcatzy/releases">查看所有版本</a>
+<noscript>请在版本页选择 macOS 的 DMG 文件。</noscript>
+<footer>
+<p id="notice">如 macOS 阻止打开，请保留提示并反馈，勿关闭安全保护。</p>
+<details id="hash" hidden><summary>核对 SHA-256</summary><code></code></details>
+</footer>
+</main>
+<script>
+const repo='275763788zz-dotcom/Magicalcatzy';
+const releases='https://github.com/'+repo+'/releases';
+const el=id=>document.getElementById(id);
+function latest(list){
+  const published=list.filter(r=>r.draft===false && Date.parse(r.published_at)>0);
+  published.sort((a,b)=>Date.parse(b.published_at)-Date.parse(a.published_at)||b.id-a.id);
+  const stable=published.filter(r=>r.prerelease===false);
+  const candidates=stable.length?stable:published.filter(r=>r.prerelease===true);
+  const r=candidates[0];
+  if(r){
+    const files=r.assets.filter(a=>a.state==='uploaded' && a.size>0 && /\.dmg$/i.test(a.name));
+    if(!files.length)throw Error("Missing DMG");
+    const preferred=files.filter(a=>/^(Mica|Magicalcatzy)([-_. ]|$)/i.test(a.name) && !/(arm64|aarch64|x64|x86|intel|apple[-_ ]?silicon)/i.test(a.name));
+    const a=preferred.length===1?preferred[0]:files.length===1?files[0]:null;
+    if(!a || !/^(Mica|Magicalcatzy)([-_. ]|$)/i.test(a.name))throw Error("Unexpected name");
+    const target=new URL(a.browser_download_url);
+    const base=releases+'/download/'+encodeURIComponent(r.tag_name)+'/';
+    if(!target.href.startsWith(base) || target.search || target.hash || target.pathname.split('/').length!==7 || decodeURIComponent(target.href.slice(base.length))!==a.name)throw Error("Unexpected URL");
+    return {r,a};
+  }
+  throw Error('No unique Mica disk image');
+}
+async function start(){
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),12000);
+  try{
+    const list=[];
+    for(let page=1;;page++){
+      const res=await fetch('https://api.github.com/repos/'+repo+'/releases?per_page=30&page='+page,
+        {credentials:'omit',cache:'no-store',signal:abort.signal});
+      if(!res.ok)throw Error('GitHub');
+      const batch=await res.json();
+      list.push(...batch);
+      if(batch.length<30 || batch.some(r=>r.draft===false && r.prerelease===false && r.published_at))break;
+    }
+    const {r,a}=latest(list);
+    el('info').textContent=r.tag_name+' · '+(r.prerelease?'预发布版':'正式版');
+    el('status').textContent='浏览器将自动下载。如果没有开始，请点下方按钮。';
+    el('notes').href=releases+'/tag/'+encodeURIComponent(r.tag_name);
+    el('notes').textContent='查看此版本说明';
+    if(r.tag_name==='v0.1.5-rc.2')el('notice').prepend('此体验版尚未通过 Apple 公证。');
+    if(/^sha256:[0-9a-f]{64}$/i.test(a.digest)){
+      el('hash').querySelector('code').textContent=a.digest.slice(7);
+      el('hash').hidden=false;
+    }
+    const link=el('download');
+    link.href=a.browser_download_url;
+    link.textContent='下载 macOS 版 · '+(a.size/1e9).toFixed(2)+' GB';
+    link.hidden=false;
+    location.replace(link.href);
+  }catch{
+    el('status').textContent='暂时无法确认最新安装包。请稍后重试，或在版本页选择 Mac 的 DMG 文件。';
+  }finally{clearTimeout(timer)}
+}
+start();
+</script>
+</html>
