@@ -1,0 +1,11 @@
+name: Mica release changed
+on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Refresh the Mica download page from the default branch.'
